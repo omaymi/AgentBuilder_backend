@@ -1,0 +1,7 @@
+# Ignorer le dossier d environnement vertuelle
+venv/
+# Ignorer les variables d'environnement
+.env
+# Ignorer le fichier de docker
+docker-compose.yml
+
