@@ -75,14 +75,14 @@ class LangGraphBuilder:
                 data={"decision": decision}
             )
         
+            # ✅ On retourne UNIQUEMENT les clés modifiées (pas **state)
             return {
-                **state,
                 "intermediate_results": {"router_decision": decision},
                 "logs": [log]
             }
         except Exception as e:
             logger.error(f"Erreur Router: {e}")
-            return {**state, "intermediate_results": {"router_decision": "general"}}
+            return {"intermediate_results": {"router_decision": "general"}}
 
     def build(self) -> StateGraph:
         # 1. Identification
@@ -103,7 +103,9 @@ class LangGraphBuilder:
         # On active le routeur si on a au moins UN outil de recherche
         has_tools = (self.search_id != "non_trouve" or self.web_search_id != "non_trouve")
     
-        if has_tools and self.llm_id != "non_trouve":
+        router_active = has_tools and self.llm_id != "non_trouve"
+
+        if router_active:
             self.workflow.add_node("router", self.router_node)
             self.workflow.set_entry_point("router")
         
@@ -114,22 +116,33 @@ class LangGraphBuilder:
             }
 
             self.workflow.add_conditional_edges("router", route_question, mapping)
+
+            # ✅ Quand le router est actif, on ajoute UNIQUEMENT les arêtes
+            # entre les outils de recherche et le LLM (search→llm, web→llm)
+            # Les arêtes du canvas sont ignorées pour éviter les chemins parallèles invalides
+            if self.search_id != "non_trouve":
+                self.workflow.add_edge(self.search_id, self.llm_id)
+            if self.web_search_id != "non_trouve":
+                self.workflow.add_edge(self.web_search_id, self.llm_id)
+            # Le LLM se termine
+            self.workflow.add_edge(self.llm_id, END)
+
         else:
-            # Simple flux linéaire
+            # Simple flux linéaire : on utilise les arêtes du frontend
             entry_node = self._find_entry_node()
             self.workflow.set_entry_point(entry_node.id)
 
-        # 4. Arêtes du frontend
-        for edge in self.edges:
-            self.workflow.add_edge(edge.source, edge.target)
+            # 4. Arêtes du frontend (uniquement en mode linéaire)
+            for edge in self.edges:
+                self.workflow.add_edge(edge.source, edge.target)
 
-        # 5. Clôture vers END
-        all_sources = {edge.source for edge in self.edges}
-        for node in self.nodes:
-            if node.id not in all_sources:
-                try:
-                    self.workflow.add_edge(node.id, END)
-                except: pass
+            # 5. Clôture vers END
+            all_sources = {edge.source for edge in self.edges}
+            for node in self.nodes:
+                if node.id not in all_sources:
+                    try:
+                        self.workflow.add_edge(node.id, END)
+                    except: pass
                  
         return self.workflow.compile()
         
@@ -200,8 +213,8 @@ class LangGraphBuilder:
                     data={"num_documents": len(documents), "collection": collection}
                 )
                 
+                # ✅ On retourne UNIQUEMENT les clés modifiées
                 return {
-                    **state,
                     "documents": documents,
                     "logs": [log]
                 }
@@ -214,7 +227,7 @@ class LangGraphBuilder:
                     status="error",
                     message=f"Erreur : {str(e)}"
                 )
-                return {**state, "logs": [log]}
+                return {"logs": [log]}
         
         return vector_search_node
     
@@ -260,8 +273,8 @@ class LangGraphBuilder:
                     data={"response_length": len(response_content), "tokens_used": tokens_used}
                 )
                 
+                # ✅ On retourne UNIQUEMENT les clés modifiées
                 return {
-                    **state,
                     "output": response_content,
                     "intermediate_results": intermediate_results,
                     "logs": [log]
@@ -275,7 +288,7 @@ class LangGraphBuilder:
                     status="error",
                     message=f"Erreur : {str(e)}"
                 )
-                return {**state, "logs": [log]}
+                return {"logs": [log]}
         
         return llm_node
     
@@ -313,8 +326,8 @@ class LangGraphBuilder:
                     data={"query": query, "found": bool(search_results_text and not search_results_text.startswith("Erreur") and not search_results_text.startswith("Aucun"))}
                 )
                 
+                # ✅ On retourne UNIQUEMENT les clés modifiées
                 return {
-                    **state, 
                     "documents": new_documents,
                     "logs": [log]
                 }
@@ -327,7 +340,7 @@ class LangGraphBuilder:
                     status="error",
                     message=f"Erreur : {str(e)}"
                 )
-                return {**state, "logs": [log]}
+                return {"logs": [log]}
         
         return web_search_node
     

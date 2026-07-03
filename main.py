@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import execution
 from app.api.routes import auth
+from app.api.routes import vector_routes
 from app.core.config import settings
 import logging
 import uvicorn
@@ -95,6 +96,7 @@ app.add_middleware(
 # Inclure les routes
 app.include_router(execution.router)
 app.include_router(auth.router)
+app.include_router(vector_routes.router)
 
 @app.get("/")
 async def root():

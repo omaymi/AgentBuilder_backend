@@ -254,7 +254,18 @@ async def test_llm(prompt: str, temperature: float = 0.7, max_tokens: int = 500)
 @router.get("/agents/{user_id}")
 async def list_agents(user_id: int):
     agents = get_all_agents_for_user(user_id)
-    return agents
+    # Transformer les agents pour ajouter le champ 'status' basé sur is_published
+    result = []
+    for agent in agents:
+        agent_dict = {
+            "id": agent.id,
+            "name": agent.name,
+            "description": agent.description,
+            "status": "active" if agent.is_published else "idle",  # active = published, idle = not published
+            "lastRun": agent.published_at.isoformat() if agent.published_at else None,
+        }
+        result.append(agent_dict)
+    return result
 
 # 1. Lister les conversations d'un utilisateur
 @router.get("/conversations/{user_id}/{agent_id}")
@@ -299,6 +310,50 @@ async def publish_agent(agent_id: int, db: Session = Depends(get_db)):
         "api_key": agent.api_key,  # À n'afficher qu'une seule fois au client !
         "endpoint": f"/api/execute/{agent.id}"
     }
+
+@router.post("/agents/{agent_id}/unpublish")
+async def unpublish_agent(agent_id: int, db: Session = Depends(get_db)):
+    """Dépublie un agent."""
+    agent = db.get(Agent, agent_id)
+    if not agent:
+        raise HTTPException(status_code=404, detail="Agent introuvable")
+
+    agent.is_published = False
+    # On garde la clé API au cas où l'utilisateur veut republier
+
+    db.add(agent)
+    db.commit()
+    db.refresh(agent)
+
+    return {
+        "message": "Agent dépublié avec succès",
+        "status": "idle"
+    }
+
+
+# Endpoint pour supprimer un agent et ses données liées
+@router.delete("/agents/{agent_id}")
+async def delete_agent(agent_id: int, db: Session = Depends(get_db)):
+    """Supprime un agent ainsi que ses messages et logs d'exécution associés."""
+    agent = db.get(Agent, agent_id)
+    if not agent:
+        raise HTTPException(status_code=404, detail="Agent introuvable")
+
+    # Supprimer les messages liés
+    msgs = db.exec(select(ChatMessage).where(ChatMessage.agent_id == agent_id)).all()
+    for m in msgs:
+        db.delete(m)
+
+    # Supprimer les logs d'exécution liés
+    execs = db.exec(select(AgentExecution).where(AgentExecution.agent_id == agent_id)).all()
+    for e in execs:
+        db.delete(e)
+
+    # Supprimer l'agent lui-même
+    db.delete(agent)
+    db.commit()
+
+    return {"message": "Agent et données associées supprimés avec succès"}
 
 
 # On définit le nom du header que l'utilisateur devra envoyer
